@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>แชทต่อรองราคา - EcoSwap</title>
+  <link rel="stylesheet" href="css/style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+  <header class="appbar">
+    <div class="appbar-top">
+      <div class="brand">
+        <span>💬</span>
+        <span>ข้อความและต่อรองราคา</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="container" id="chatMain"></main>
+  <nav class="bottom-nav" id="bottomNav"></nav>
+
+  <script src="js/supabase-config.js"></script>
+  <script src="js/common.js"></script>
+  <script>
+    EcoCommon.renderBottomNav("chat");
+
+    let state = EcoCommon.getLocalState();
+    let activeRoomId = null;
+
+    function initChat() {
+      const productId = EcoCommon.getParam("productId");
+      if (productId) {
+        const prod = state.products.find((p) => p.id === productId);
+        if (prod) {
+          const roomId = `${prod.id}_${state.user.uid}`;
+          let room = state.chats.find((c) => c.id === roomId);
+          if (!room) {
+            room = {
+              id: roomId,
+              productId: prod.id,
+              productTitle: prod.title,
+              productPrice: prod.price,
+              otherUserName: prod.sellerName,
+              lastMessage: `เริ่มต้นสอบถามเกี่ยวกับ ${prod.title}`,
+              messages: [{ sender: "other", text: `สวัสดีครับ สอบถามเรื่อง "${prod.title}" ได้เลยครับ`, offerPrice: null }],
+            };
+            state.chats.unshift(room);
+            EcoCommon.saveLocalState(state);
+          }
+          activeRoomId = room.id;
+        }
+      }
+      renderChat();
+    }
+
+    function renderChat() {
+      const wrap = document.getElementById("chatMain");
+      if (activeRoomId) {
+        const room = state.chats.find((c) => c.id === activeRoomId);
+        if (room) {
+          const suggested = Math.max(1, Math.round(room.productPrice * 0.9));
+          wrap.innerHTML = `
+            <button class="btn btn-outline" style="margin-bottom:10px;" onclick="activeRoomId=null; renderChat();">← กลับหน้ารวมแชท</button>
+            <div class="panel-card">
+              <div style="margin-bottom:10px;">
+                <strong>${EcoCommon.escapeHtml(room.otherUserName)}</strong>
+                <div style="font-size:0.82rem; color:var(--muted);">${EcoCommon.escapeHtml(room.productTitle)} (฿${room.productPrice})</div>
+              </div>
+              <div class="chat-box" id="chatBox">
+                ${room.messages
+                  .map(
+                    (m) => `
+                      <div class="msg-bubble ${m.sender === "me" ? "msg-me" : "msg-other"}">
+                        ${m.offerPrice != null ? `<div class="offer-tag">🤝 เสนอราคา: ฿${Number(m.offerPrice).toLocaleString("th-TH")}</div><br/>` : ""}
+                        ${EcoCommon.escapeHtml(m.text)}
+                      </div>
+                    `
+                  )
+                  .join("")}
+              </div>
+              <div style="display:flex; gap:6px; margin-bottom:8px;">
+                <input type="number" id="offerInput" class="form-control" style="width:130px;" value="${suggested}" min="1" />
+                <button class="btn btn-outline" onclick="sendMsg(true)">🤝 ต่อรองราคา</button>
+              </div>
+              <div style="display:flex; gap:8px;">
+                <input type="text" id="msgInput" class="form-control" placeholder="พิมพ์ข้อความ..." onkeydown="if(event.key==='Enter'){event.preventDefault(); sendMsg(false);}" />
+                <button class="btn btn-primary" onclick="sendMsg(false)">ส่ง</button>
+              </div>
+            </div>
+          `;
+          const box = document.getElementById("chatBox");
+          if (box) box.scrollTop = box.scrollHeight;
+          return;
+        }
+      }
+
+      if (state.chats.length === 0) {
+        wrap.innerHTML = `<div class="empty-state"><div style="font-size:3rem;">💬</div><p>ยังไม่มีประวัติการแชท</p></div>`;
+        return;
+      }
+
+      wrap.innerHTML = state.chats
+        .map(
+          (room) => `
+            <div class="panel-card" style="cursor:pointer; display:flex; justify-content:space-between; align-items:center;" onclick="activeRoomId='${room.id}'; renderChat();">
+              <div>
+                <strong>${EcoCommon.escapeHtml(room.otherUserName)} • ${EcoCommon.escapeHtml(room.productTitle)}</strong>
+                <div style="font-size:0.84rem; color:var(--muted); margin-top:3px;">${EcoCommon.escapeHtml(room.lastMessage)}</div>
+              </div>
+              <span style="color:var(--green-800); font-weight:700;">›</span>
+            </div>
+          `
+        )
+        .join("");
+    }
+
+    function sendMsg(isOffer) {
+      const room = state.chats.find((c) => c.id === activeRoomId);
+      if (!room) return;
+      const text = (document.getElementById("msgInput")?.value || "").trim();
+      const offerPrice = isOffer ? Number(document.getElementById("offerInput")?.value) : null;
+      if (!text && (!isOffer || !offerPrice)) return;
+
+      const finalText = text || "ขอเสนอราคานี้ครับ/ค่ะ";
+      room.messages.push({ sender: "me", text: finalText, offerPrice: isOffer ? offerPrice : null });
+      room.lastMessage = isOffer ? `เสนอราคา ฿${offerPrice}: ${finalText}` : finalText;
+      EcoCommon.saveLocalState(state);
+      renderChat();
+    }
+
+    initChat();
+  </script>
+</body>
+</html>

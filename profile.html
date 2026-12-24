@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>บัญชีของฉัน - EcoSwap</title>
+  <link rel="stylesheet" href="css/style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+  <header class="appbar">
+    <div class="appbar-top">
+      <div class="brand">
+        <span>👤</span>
+        <span>บัญชีและผลลัพธ์รักษ์โลก</span>
+      </div>
+      <div class="appbar-actions">
+        <button class="icon-btn" onclick="handleLogout()">ออกจากระบบ</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container" id="profileWrap"></main>
+  <nav class="bottom-nav" id="bottomNav"></nav>
+
+  <div class="modal-backdrop" id="modalBackdrop" onclick="if(event.target.id==='modalBackdrop') closeModal()">
+    <div class="modal-box" id="modalBox"></div>
+  </div>
+
+  <script src="js/supabase-config.js"></script>
+  <script src="js/common.js"></script>
+  <script>
+    EcoCommon.renderBottomNav("profile");
+    let currentUser = null;
+    let myProducts = [];
+
+    async function loadProfile() {
+      currentUser = await EcoCommon.getCurrentUserAndProfile();
+      if (!currentUser && window.isSupabaseConfigured) {
+        window.location.href = "login.html";
+        return;
+      }
+
+      if (window.isSupabaseConfigured) {
+        const { data } = await window.sb.from("products").select("*").eq("seller_id", currentUser.uid);
+        myProducts = data || [];
+      } else {
+        myProducts = EcoCommon.getLocalState().products.filter((p) => p.sellerId === currentUser.uid);
+      }
+      renderProfile();
+    }
+
+    function renderProfile() {
+      document.getElementById("profileWrap").innerHTML = `
+        <div class="panel-card" style="display:flex; justify-content:space-between; align-items:center; gap:12px;">
+          <div style="display:flex; align-items:center; gap:14px;">
+            <div style="width:56px; height:56px; border-radius:50%; background:var(--green-200); display:flex; align-items:center; justify-content:center; font-size:1.7rem;">🌿</div>
+            <div>
+              <div style="font-size:1.05rem; font-weight:800;">${EcoCommon.escapeHtml(currentUser.name)}</div>
+              <div style="font-size:0.84rem; color:var(--muted);">${EcoCommon.escapeHtml(currentUser.email)}</div>
+              ${currentUser.phone ? `<div style="font-size:0.8rem;">โทร: ${EcoCommon.escapeHtml(currentUser.phone)}</div>` : ""}
+              ${currentUser.address ? `<div style="font-size:0.78rem; color:var(--muted);">ที่อยู่: ${EcoCommon.escapeHtml(currentUser.address)}</div>` : ""}
+            </div>
+          </div>
+          <button class="btn btn-outline" onclick="openEditModal()">✏️ แก้ไข</button>
+        </div>
+
+        <div class="stats-grid">
+          <div class="panel-card" style="margin-bottom:0;">
+            <div style="font-size:1.4rem;">★</div>
+            <div style="font-size:0.8rem; color:var(--muted);">Eco Points สะสม</div>
+            <div style="font-size:1.35rem; font-weight:800; color:var(--green-900);">${currentUser.ecoPoints} pts</div>
+          </div>
+          <div class="panel-card" style="margin-bottom:0;">
+            <div style="font-size:1.4rem;">☁️</div>
+            <div style="font-size:0.8rem; color:var(--muted);">ลดคาร์บอนรวม</div>
+            <div style="font-size:1.35rem; font-weight:800; color:var(--green-900);">${Number(currentUser.totalCarbonSaved).toFixed(1)} kg</div>
+          </div>
+        </div>
+
+        <h3 style="color:var(--green-900); margin-bottom:10px;">สินค้าที่ฉันลงขาย</h3>
+        ${
+          myProducts.length === 0
+            ? `<div class="panel-card" style="text-align:center;">คุณยังไม่ได้ลงขายสินค้า</div>`
+            : myProducts
+                .map(
+                  (item) => `
+                    <a href="product.html?id=${encodeURIComponent(item.id)}" class="panel-card" style="display:flex; justify-content:space-between; align-items:center;">
+                      <div>
+                        <strong>${EcoCommon.escapeHtml(item.title)}</strong>
+                        <div style="font-size:0.82rem; color:var(--muted);">
+                          ฿${Number(item.price).toLocaleString("th-TH", { maximumFractionDigits: 0 })} • ${item.status === "sold" ? "ขายแล้ว" : "กำลังวางขาย"}
+                        </div>
+                      </div>
+                      <span style="color:var(--green-800); font-weight:700;">›</span>
+                    </a>
+                  `
+                )
+                .join("")
+        }
+      `;
+    }
+
+    function openEditModal() {
+      document.getElementById("modalBox").innerHTML = `
+        <div class="modal-header">
+          <div class="modal-title">แก้ไขข้อมูลส่วนตัว</div>
+          <button class="close-btn" onclick="closeModal()">✕</button>
+        </div>
+        <form onsubmit="saveProfile(event)">
+          <div class="form-group">
+            <label>ชื่อแสดงผล</label>
+            <input type="text" id="profName" class="form-control" value="${EcoCommon.escapeHtml(currentUser.name)}" required />
+          </div>
+          <div class="form-group">
+            <label>เบอร์โทรศัพท์</label>
+            <input type="tel" id="profPhone" class="form-control" value="${EcoCommon.escapeHtml(currentUser.phone)}" />
+          </div>
+          <div class="form-group">
+            <label>ที่อยู่จัดส่งเริ่มต้น</label>
+            <textarea id="profAddr" rows="2" class="form-control">${EcoCommon.escapeHtml(currentUser.address)}</textarea>
+          </div>
+          <div class="modal-actions">
+            <button type="button" class="btn" style="background:#eee;" onclick="closeModal()">ยกเลิก</button>
+            <button type="submit" class="btn btn-primary">บันทึก</button>
+          </div>
+        </form>
+      `;
+      document.getElementById("modalBackdrop").classList.add("open");
+    }
+
+    function closeModal() {
+      document.getElementById("modalBackdrop").classList.remove("open");
+    }
+
+    async function saveProfile(e) {
+      e.preventDefault();
+      currentUser.name = document.getElementById("profName").value.trim();
+      currentUser.phone = document.getElementById("profPhone").value.trim();
+      currentUser.address = document.getElementById("profAddr").value.trim();
+
+      if (window.isSupabaseConfigured) {
+        await window.sb.from("profiles").update({
+          name: currentUser.name,
+          phone: currentUser.phone,
+          address: currentUser.address,
+        }).eq("id", currentUser.uid);
+      } else {
+        const st = EcoCommon.getLocalState();
+        st.user.name = currentUser.name;
+        st.user.phone = currentUser.phone;
+        st.user.address = currentUser.address;
+        EcoCommon.saveLocalState(st);
+      }
+      closeModal();
+      EcoCommon.showToast("บันทึกข้อมูลเรียบร้อยแล้ว");
+      renderProfile();
+    }
+
+    async function handleLogout() {
+      if (window.isSupabaseConfigured) {
+        await window.sb.auth.signOut();
+      }
+      window.location.href = "login.html";
+    }
+
+    loadProfile();
+  </script>
+</body>
+</html>

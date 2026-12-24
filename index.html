@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EcoSwap - ตลาดของมือสองรักษ์โลก</title>
+  <link rel="stylesheet" href="css/style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+  <header class="appbar">
+    <div class="appbar-top">
+      <a href="index.html" class="brand">
+        <span>🌿</span>
+        <span>EcoSwap Market</span>
+      </a>
+      <div class="appbar-actions">
+        <button class="icon-btn" id="wishlistFilterBtn" onclick="toggleWishlistFilter()">
+          <span id="wishlistHeart">🤍</span>
+          <span>ถูกใจ</span>
+        </button>
+        <div class="pts-badge">
+          <span>★</span>
+          <span id="headerPoints">0 pts</span>
+        </div>
+      </div>
+    </div>
+    <div class="search-row">
+      <input
+        type="text"
+        id="searchInput"
+        class="search-input"
+        placeholder="ค้นหาสินค้ามือสอง หมวดหมู่ หรือผู้ขาย..."
+        oninput="renderMarket()"
+      />
+      <select id="sortSelect" class="sort-select" onchange="renderMarket()">
+        <option value="newest">ใหม่ล่าสุด</option>
+        <option value="price_asc">ราคา: ต่ำ-สูง</option>
+        <option value="price_desc">ราคา: สูง-ต่ำ</option>
+      </select>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="eco-banner">
+      <div>
+        <h2 id="bannerGreeting">สวัสดี, สมาชิกรักษ์โลก 🌱</h2>
+        <p id="modeText">ทุกการส่งต่อช่วยลดขยะและยืดอายุการใช้งานของสิ่งของ</p>
+      </div>
+      <div class="eco-stats-mini">
+        <div class="mini-stat">
+          <strong id="bannerCarbon">0.0 kg</strong>
+          <small>ลดคาร์บอนรวม</small>
+        </div>
+        <div class="mini-stat">
+          <strong id="bannerAvailableCount">0</strong>
+          <small>สินค้าพร้อมส่ง</small>
+        </div>
+      </div>
+    </div>
+
+    <div class="chips" id="categoryChips"></div>
+    <div class="grid" id="productGrid"></div>
+  </main>
+
+  <button class="fab" onclick="openAddProductModal()">
+    <span>＋</span>
+    <span>ลงขายของมือสอง</span>
+  </button>
+
+  <nav class="bottom-nav" id="bottomNav"></nav>
+
+  <div class="modal-backdrop" id="modalBackdrop" onclick="if(event.target.id==='modalBackdrop') closeModal()">
+    <div class="modal-box" id="modalBox"></div>
+  </div>
+
+  <script src="js/supabase-config.js"></script>
+  <script src="js/common.js"></script>
+  <script>
+    EcoCommon.renderBottomNav("market");
+
+    let currentUser = null;
+    let products = [];
+    let selectedCategory = "ทั้งหมด";
+    let onlyWishlist = false;
+    let selectedImageFile = null;
+
+    async function initPage() {
+      currentUser = await EcoCommon.getCurrentUserAndProfile();
+      if (window.isSupabaseConfigured && !currentUser) {
+        window.location.href = "login.html";
+        return;
+      }
+
+      document.getElementById("modeText").textContent = window.isSupabaseConfigured
+        ? "เชื่อมต่อฐานข้อมูล Supabase แล้ว • ลงขายรับ +5 pts ซื้อรับ +10 pts"
+        : "โหมดทดลอง (Local) • อัปโหลดรูปและทดสอบได้ทันที";
+
+      if (window.isSupabaseConfigured) {
+        const { data } = await window.sb
+          .from("products")
+          .select("*")
+          .eq("status", "available")
+          .order("created_at", { ascending: false });
+        products = (data || []).map((p) => ({
+          id: p.id,
+          title: p.title,
+          description: p.description,
+          price: Number(p.price),
+          condition: p.condition,
+          category: p.category,
+          imageUrl: p.image_url,
+          sellerId: p.seller_id,
+          sellerName: p.seller_name,
+          carbonSavedKg: Number(p.carbon_saved_kg),
+          status: p.status,
+          createdAt: new Date(p.created_at).getTime(),
+        }));
+      } else {
+        products = EcoCommon.getLocalState().products.filter((p) => p.status === "available");
+      }
+
+      renderMarket();
+    }
+
+    function toggleWishlistFilter() {
+      onlyWishlist = !onlyWishlist;
+      document.getElementById("wishlistFilterBtn").classList.toggle("active", onlyWishlist);
+      document.getElementById("wishlistHeart").textContent = onlyWishlist ? "❤️" : "🤍";
+      renderMarket();
+    }
+
+    async function toggleWishlistItem(productId, event) {
+      event.stopPropagation();
+      event.preventDefault();
+      const idx = currentUser.wishlist.indexOf(productId);
+      if (idx >= 0) {
+        currentUser.wishlist.splice(idx, 1);
+        EcoCommon.showToast("นำออกจากรายการโปรดแล้ว");
+      } else {
+        currentUser.wishlist.push(productId);
+        EcoCommon.showToast("บันทึกลงรายการโปรดแล้ว ❤️");
+      }
+
+      if (window.isSupabaseConfigured) {
+        await window.sb.from("profiles").update({ wishlist: currentUser.wishlist }).eq("id", currentUser.uid);
+      } else {
+        const st = EcoCommon.getLocalState();
+        st.user.wishlist = currentUser.wishlist;
+        EcoCommon.saveLocalState(st);
+      }
+      renderMarket();
+    }
+
+    function selectCategory(cat) {
+      selectedCategory = cat;
+      renderMarket();
+    }
+
+    function renderMarket() {
+      document.getElementById("headerPoints").textContent = `${currentUser.ecoPoints} pts`;
+      document.getElementById("bannerGreeting").textContent = `สวัสดี, ${currentUser.name} 🌱`;
+      document.getElementById("bannerCarbon").textContent = `${Number(currentUser.totalCarbonSaved).toFixed(1)} kg`;
+      document.getElementById("bannerAvailableCount").textContent = `${products.length}`;
+
+      document.getElementById("categoryChips").innerHTML = EcoCommon.CATEGORIES.map(
+        (cat) => `
+          <button class="chip ${selectedCategory === cat ? "active" : ""}" onclick="selectCategory('${EcoCommon.escapeHtml(cat)}')">
+            ${EcoCommon.escapeHtml(cat)}
+          </button>
+        `
+      ).join("");
+
+      const q = (document.getElementById("searchInput").value || "").trim().toLowerCase();
+      const sortBy = document.getElementById("sortSelect").value;
+
+      let list = [...products];
+      if (selectedCategory !== "ทั้งหมด") list = list.filter((p) => p.category === selectedCategory);
+      if (onlyWishlist) list = list.filter((p) => currentUser.wishlist.includes(p.id));
+      if (q) {
+        list = list.filter(
+          (p) =>
+            p.title.toLowerCase().includes(q) ||
+            (p.description || "").toLowerCase().includes(q) ||
+            p.category.toLowerCase().includes(q) ||
+            p.sellerName.toLowerCase().includes(q)
+        );
+      }
+
+      if (sortBy === "price_asc") list.sort((a, b) => a.price - b.price);
+      else if (sortBy === "price_desc") list.sort((a, b) => b.price - a.price);
+      else list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+      const grid = document.getElementById("productGrid");
+      if (list.length === 0) {
+        grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;"><div style="font-size:3rem;">🌱</div><p>ไม่พบสินค้าที่ตรงกับเงื่อนไข</p></div>`;
+        return;
+      }
+
+      grid.innerHTML = list
+        .map((item) => {
+          const isOwner = item.sellerId === currentUser.uid;
+          const isLiked = currentUser.wishlist.includes(item.id);
+          return `
+            <div class="card">
+              <div>
+                <a href="product.html?id=${encodeURIComponent(item.id)}" class="thumb-box">
+                  ${
+                    item.imageUrl
+                      ? `<img src="${EcoCommon.escapeHtml(item.imageUrl)}" alt="" />`
+                      : `<span class="thumb-placeholder">🛍️</span>`
+                  }
+                  ${isOwner ? `<span class="owner-tag">ร้านของคุณ</span>` : ""}
+                  <button class="fav-btn" onclick="toggleWishlistItem('${item.id}', event)">${isLiked ? "❤️" : "🤍"}</button>
+                  <span class="cat-tag">${EcoCommon.escapeHtml(item.category)}</span>
+                </a>
+                <a href="product.html?id=${encodeURIComponent(item.id)}" class="card-body" style="display:block;">
+                  <div class="card-title">${EcoCommon.escapeHtml(item.title)}</div>
+                  <div class="card-meta">โดย ${EcoCommon.escapeHtml(item.sellerName)} • ${EcoCommon.escapeHtml(item.condition)}</div>
+                  <div class="card-price">฿${Number(item.price).toLocaleString("th-TH", { maximumFractionDigits: 0 })}</div>
+                  <span class="eco-pill">ลดคาร์บอน ${Number(item.carbonSavedKg).toFixed(1)} kg CO2e</span>
+                </a>
+              </div>
+              ${
+                isOwner
+                  ? `<a href="product.html?id=${encodeURIComponent(item.id)}" class="btn btn-outline btn-full">จัดการสินค้า</a>`
+                  : `<a href="checkout.html?id=${encodeURIComponent(item.id)}" class="btn btn-primary btn-full">🛒 ซื้อเลย</a>`
+              }
+            </div>
+          `;
+        })
+        .join("");
+    }
+
+    function openAddProductModal() {
+      selectedImageFile = null;
+      const addCats = EcoCommon.CATEGORIES.slice(1);
+      document.getElementById("modalBox").innerHTML = `
+        <div class="modal-header">
+          <div class="modal-title">ลงขายของมือสอง 🌱</div>
+          <button class="close-btn" onclick="closeModal()">✕</button>
+        </div>
+        <form onsubmit="submitAddProduct(event)">
+          <div class="form-group">
+            <label>รูปภาพสินค้า (เลือกไฟล์จากเครื่อง)</label>
+            <label class="upload-box" for="addImageFile" style="display:block;">
+              <div style="font-size:1.8rem;">📷</div>
+              <div style="font-weight:700; color:var(--green-900); font-size:0.88rem;">คลิกเพื่อเลือกรูปภาพ</div>
+              <div style="font-size:0.75rem; color:var(--muted);">รองรับ JPG, PNG, WEBP</div>
+              <input type="file" id="addImageFile" accept="image/*" style="display:none;" onchange="handleImageSelect(event)" />
+            </label>
+            <div class="upload-preview" id="imgPreviewWrap">
+              <img id="imgPreviewEl" src="" alt="ตัวอย่างรูปสินค้า" />
+              <button type="button" class="remove-img-btn" onclick="clearSelectedImage()">ลบรูป</button>
+            </div>
+          </div>
+          <div class="form-group">
+            <label>หรือวางลิงก์รูปภาพ URL (ไม่บังคับ)</label>
+            <input type="url" id="addImageUrl" class="form-control" placeholder="https://..." oninput="handleUrlPreview()" />
+          </div>
+          <div class="form-group">
+            <label>ชื่อสินค้า *</label>
+            <input type="text" id="addTitle" class="form-control" required />
+          </div>
+          <div class="form-group">
+            <label>รายละเอียดสินค้า</label>
+            <textarea id="addDesc" rows="2" class="form-control"></textarea>
+          </div>
+          <div class="form-group">
+            <label>ราคา (บาท) *</label>
+            <input type="number" id="addPrice" min="0" class="form-control" required />
+          </div>
+          <div class="form-group">
+            <label>หมวดหมู่</label>
+            <select id="addCategory" class="form-control">
+              ${addCats.map((c) => `<option value="${c}">${c}</option>`).join("")}
+            </select>
+          </div>
+          <div class="form-group">
+            <label>สภาพสินค้า</label>
+            <input type="text" id="addCondition" class="form-control" value="สภาพ 90%" />
+          </div>
+          <div class="form-group">
+            <label>ช่วยลดคาร์บอน (kg CO2e)</label>
+            <input type="number" id="addCarbon" min="0.1" step="0.1" class="form-control" value="1.5" />
+          </div>
+          <div class="modal-actions">
+            <button type="button" class="btn" style="background:#eee;" onclick="closeModal()">ยกเลิก</button>
+            <button type="submit" id="submitProdBtn" class="btn btn-primary">ลงขาย (+5 pts)</button>
+          </div>
+        </form>
+      `;
+      document.getElementById("modalBackdrop").classList.add("open");
+    }
+
+    function handleImageSelect(e) {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      selectedImageFile = file;
+      const url = URL.createObjectURL(file);
+      document.getElementById("imgPreviewEl").src = url;
+      document.getElementById("imgPreviewWrap").classList.add("has-img");
+    }
+
+    function handleUrlPreview() {
+      if (selectedImageFile) return;
+      const val = document.getElementById("addImageUrl").value.trim();
+      const wrap = document.getElementById("imgPreviewWrap");
+      if (val) {
+        document.getElementById("imgPreviewEl").src = val;
+        wrap.classList.add("has-img");
+      } else {
+        wrap.classList.remove("has-img");
+      }
+    }
+
+    function clearSelectedImage() {
+      selectedImageFile = null;
+      const fileInput = document.getElementById("addImageFile");
+      if (fileInput) fileInput.value = "";
+      document.getElementById("imgPreviewEl").src = "";
+      document.getElementById("imgPreviewWrap").classList.remove("has-img");
+    }
+
+    function closeModal() {
+      document.getElementById("modalBackdrop").classList.remove("open");
+    }
+
+    async function submitAddProduct(e) {
+      e.preventDefault();
+      const btn = document.getElementById("submitProdBtn");
+      btn.disabled = true;
+      btn.textContent = "กำลังบันทึก...";
+
+      try {
+        const title = document.getElementById("addTitle").value.trim();
+        const description = document.getElementById("addDesc").value.trim();
+        const price = Number(document.getElementById("addPrice").value);
+        const category = document.getElementById("addCategory").value;
+        const condition = document.getElementById("addCondition").value.trim() || "สภาพดี";
+        let imageUrl = document.getElementById("addImageUrl").value.trim();
+        const carbonSavedKg = Math.max(0.1, Number(document.getElementById("addCarbon").value) || 1.0);
+
+        if (selectedImageFile) {
+          imageUrl = await EcoCommon.uploadProductImage(selectedImageFile, currentUser.uid);
+        }
+
+        if (window.isSupabaseConfigured) {
+          const { data, error } = await window.sb
+            .from("products")
+            .insert({
+              title,
+              description,
+              price,
+              category,
+              condition,
+              image_url: imageUrl,
+              seller_id: currentUser.uid,
+              seller_name: currentUser.name,
+              carbon_saved_kg: carbonSavedKg,
+              status: "available",
+            })
+            .select()
+            .single();
+          if (error) throw error;
+
+          currentUser.ecoPoints += 5;
+          await window.sb.from("profiles").update({ eco_points: currentUser.ecoPoints }).eq("id", currentUser.uid);
+          products.unshift({
+            id: data.id,
+            title: data.title,
+            description: data.description,
+            price: Number(data.price),
+            category: data.category,
+            condition: data.condition,
+            imageUrl: data.image_url,
+            sellerId: data.seller_id,
+            sellerName: data.seller_name,
+            carbonSavedKg: Number(data.carbon_saved_kg),
+            status: data.status,
+            createdAt: Date.now(),
+          });
+        } else {
+          const st = EcoCommon.getLocalState();
+          const newProd = {
+            id: "prod-" + Date.now(),
+            title,
+            description,
+            price,
+            category,
+            condition,
+            imageUrl,
+            sellerId: st.user.uid,
+            sellerName: st.user.name,
+            carbonSavedKg,
+            status: "available",
+            buyerId: null,
+            buyerName: null,
+            createdAt: Date.now(),
+          };
+          st.products.unshift(newProd);
+          st.user.ecoPoints += 5;
+          EcoCommon.saveLocalState(st);
+          currentUser = st.user;
+          products.unshift(newProd);
+        }
+
+        closeModal();
+        EcoCommon.showToast("ลงขายสำเร็จ! คุณได้รับ +5 Eco Points 🌿");
+        renderMarket();
+      } catch (err) {
+        EcoCommon.showToast("เกิดข้อผิดพลาด: " + (err.message || err));
+        btn.disabled = false;
+        btn.textContent = "ลงขาย (+5 pts)";
+      }
+    }
+
+    initPage();
+  </script>
+</body>
+</html>

@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>รายละเอียดสินค้า - EcoSwap</title>
+  <link rel="stylesheet" href="css/style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+  <header class="appbar">
+    <div class="appbar-top">
+      <a href="index.html" class="brand">
+        <span>←</span>
+        <span>รายละเอียดสินค้า</span>
+      </a>
+    </div>
+  </header>
+
+  <main class="container" id="productDetailContainer"></main>
+  <nav class="bottom-nav" id="bottomNav"></nav>
+
+  <script src="js/supabase-config.js"></script>
+  <script src="js/common.js"></script>
+  <script>
+    EcoCommon.renderBottomNav("market");
+
+    let currentUser = null;
+    let product = null;
+
+    async function loadProduct() {
+      const id = EcoCommon.getParam("id");
+      currentUser = await EcoCommon.getCurrentUserAndProfile();
+      if (!currentUser && window.isSupabaseConfigured) {
+        window.location.href = "login.html";
+        return;
+      }
+
+      if (window.isSupabaseConfigured) {
+        const { data } = await window.sb.from("products").select("*").eq("id", id).single();
+        if (data) {
+          product = {
+            id: data.id,
+            title: data.title,
+            description: data.description,
+            price: Number(data.price),
+            condition: data.condition,
+            category: data.category,
+            imageUrl: data.image_url,
+            sellerId: data.seller_id,
+            sellerName: data.seller_name,
+            carbonSavedKg: Number(data.carbon_saved_kg),
+            status: data.status,
+          };
+        }
+      } else {
+        product = EcoCommon.getLocalState().products.find((p) => p.id === id);
+      }
+
+      const wrap = document.getElementById("productDetailContainer");
+      if (!product) {
+        wrap.innerHTML = `<div class="empty-state"><p>ไม่พบสินค้านี้</p><a href="index.html" class="btn btn-primary" style="margin-top:12px;">กลับหน้าตลาด</a></div>`;
+        return;
+      }
+
+      const isOwner = product.sellerId === currentUser.uid;
+      wrap.innerHTML = `
+        <div class="panel-card">
+          <div class="thumb-box" style="height:260px; cursor:default; margin-bottom:14px;">
+            ${
+              product.imageUrl
+                ? `<img src="${EcoCommon.escapeHtml(product.imageUrl)}" alt="" />`
+                : `<span class="thumb-placeholder" style="font-size:4rem;">🛍️</span>`
+            }
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+            <span class="eco-pill">${EcoCommon.escapeHtml(product.category)}</span>
+            <span class="eco-pill" style="background:#f1f5f9; color:#334155;">${EcoCommon.escapeHtml(product.condition)}</span>
+            <span class="status-pill ${product.status === "available" ? "st-completed" : "st-cancelled"}">
+              ${product.status === "available" ? "พร้อมขาย" : "ขายแล้ว"}
+            </span>
+          </div>
+          <h1 style="font-size:1.35rem; margin-bottom:6px;">${EcoCommon.escapeHtml(product.title)}</h1>
+          <div class="card-price" style="font-size:1.6rem;">฿${Number(product.price).toLocaleString("th-TH", { maximumFractionDigits: 0 })}</div>
+
+          <div class="panel-card" style="background:var(--green-100); margin-top:14px; padding:12px;">
+            <strong style="color:var(--green-900);">🌱 ผลลัพธ์ความยั่งยืน (Eco Impact)</strong>
+            <div style="font-size:0.86rem; color:var(--green-800);">
+              ช่วยลดคาร์บอน ${Number(product.carbonSavedKg).toFixed(1)} kg CO2e • รับ +10 Eco Points เมื่อสั่งซื้อสำเร็จ
+            </div>
+          </div>
+
+          <h3 style="margin-top:14px; font-size:1rem;">รายละเอียดสินค้า</h3>
+          <p style="font-size:0.9rem; color:#334155; margin-top:4px;">
+            ${EcoCommon.escapeHtml(product.description || "ผู้ขายไม่ได้ระบุรายละเอียดเพิ่มเติม")}
+          </p>
+          <p style="font-size:0.85rem; color:var(--muted); margin-top:12px;">
+            ผู้ขาย: <strong>${EcoCommon.escapeHtml(product.sellerName)}</strong>
+          </p>
+
+          <div style="display:flex; gap:10px; margin-top:18px; flex-wrap:wrap;">
+            ${
+              isOwner
+                ? `<button class="btn btn-danger" onclick="deleteProduct()">🗑️ ลบสินค้า</button>`
+                : product.status === "available"
+                  ? `
+                    <a href="chat.html?productId=${encodeURIComponent(product.id)}" class="btn btn-outline">💬 แชท / ต่อรอง</a>
+                    <a href="checkout.html?id=${encodeURIComponent(product.id)}" class="btn btn-primary">🛒 ดำเนินการสั่งซื้อ</a>
+                  `
+                  : `<span style="color:var(--muted);">สินค้านี้ถูกขายไปแล้ว</span>`
+            }
+          </div>
+        </div>
+      `;
+    }
+
+    async function deleteProduct() {
+      if (!confirm("ยืนยันการลบสินค้านี้?")) return;
+      if (window.isSupabaseConfigured) {
+        await window.sb.from("products").delete().eq("id", product.id);
+      } else {
+        const st = EcoCommon.getLocalState();
+        st.products = st.products.filter((p) => p.id !== product.id);
+        EcoCommon.saveLocalState(st);
+      }
+      EcoCommon.showToast("ลบสินค้าเรียบร้อยแล้ว");
+      setTimeout(() => (window.location.href = "index.html"), 500);
+    }
+
+    loadProduct();
+  </script>
+</body>
+</html>

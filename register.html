@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>สมัครสมาชิก - EcoSwap</title>
+  <link rel="stylesheet" href="css/style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+  <div class="auth-wrapper">
+    <div class="auth-card">
+      <div class="auth-logo">🌱</div>
+      <h2 style="text-align:center; color:var(--green-900);">เริ่มต้นลดขยะไปกับเรา</h2>
+      <p style="text-align:center; color:var(--muted); font-size:0.86rem; margin-bottom:20px;">
+        สมัครวันนี้รับทันที 10 Eco Points!
+      </p>
+
+      <form onsubmit="handleRegister(event)">
+        <div class="form-group">
+          <label>ชื่อผู้ใช้งาน / ชื่อร้านค้า</label>
+          <input type="text" id="name" class="form-control" required placeholder="เช่น กิตติกร รักษ์โลก" />
+        </div>
+        <div class="form-group">
+          <label>อีเมล</label>
+          <input type="email" id="email" class="form-control" required placeholder="name@example.com" />
+        </div>
+        <div class="form-group">
+          <label>รหัสผ่าน (อย่างน้อย 6 ตัวอักษร)</label>
+          <input type="password" id="password" minlength="6" class="form-control" required />
+        </div>
+        <button type="submit" class="btn btn-primary btn-full" style="padding:12px;">ยืนยันการสมัครสมาชิก</button>
+      </form>
+
+      <p style="text-align:center; margin-top:16px; font-size:0.88rem;">
+        มีบัญชีอยู่แล้ว?
+        <a href="login.html" style="color:var(--green-900); font-weight:700;">เข้าสู่ระบบ</a>
+      </p>
+    </div>
+  </div>
+
+  <script src="js/supabase-config.js"></script>
+  <script src="js/common.js"></script>
+  <script>
+    async function handleRegister(e) {
+      e.preventDefault();
+      const name = document.getElementById("name").value.trim();
+      const email = document.getElementById("email").value.trim();
+      const password = document.getElementById("password").value;
+
+      if (window.isSupabaseConfigured) {
+        const { error } = await window.sb.auth.signUp({
+          email,
+          password,
+          options: { data: { name } },
+        });
+        if (error) {
+          EcoCommon.showToast("สมัครไม่สำเร็จ: " + error.message);
+          return;
+        }
+        EcoCommon.showToast("สมัครสมาชิกสำเร็จ! กำลังพาไปหน้าตลาด...");
+      } else {
+        const st = EcoCommon.getLocalState();
+        st.user.name = name;
+        st.user.email = email;
+        st.user.ecoPoints = 10;
+        EcoCommon.saveLocalState(st);
+      }
+      setTimeout(() => (window.location.href = "index.html"), 700);
+    }
+  </script>
+</body>
+</html>

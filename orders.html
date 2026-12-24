@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>คำสั่งซื้อ - EcoSwap</title>
+  <link rel="stylesheet" href="css/style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+  <header class="appbar">
+    <div class="appbar-top">
+      <div class="brand">
+        <span>🧾</span>
+        <span>รายการซื้อ-ขายของฉัน</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="tabs">
+      <button class="tab-btn active" id="tabBuyer" onclick="switchRole('buyer')">ประวัติการซื้อ (ผู้ซื้อ)</button>
+      <button class="tab-btn" id="tabSeller" onclick="switchRole('seller')">รายการที่ขายได้ (ผู้ขาย)</button>
+    </div>
+    <div id="ordersWrap"></div>
+  </main>
+
+  <nav class="bottom-nav" id="bottomNav"></nav>
+
+  <script src="js/supabase-config.js"></script>
+  <script src="js/common.js"></script>
+  <script>
+    EcoCommon.renderBottomNav("orders");
+    let currentUser = null;
+    let orders = [];
+    let role = "buyer";
+
+    async function loadOrders() {
+      currentUser = await EcoCommon.getCurrentUserAndProfile();
+      if (!currentUser && window.isSupabaseConfigured) {
+        window.location.href = "login.html";
+        return;
+      }
+
+      if (window.isSupabaseConfigured) {
+        const { data } = await window.sb
+          .from("orders")
+          .select("*")
+          .or(`buyer_id.eq.${currentUser.uid},seller_id.eq.${currentUser.uid}`)
+          .order("created_at", { ascending: false });
+        orders = (data || []).map((o) => ({
+          id: o.id,
+          productId: o.product_id,
+          productTitle: o.product_title,
+          totalAmount: Number(o.total_amount),
+          buyerId: o.buyer_id,
+          buyerName: o.buyer_name,
+          sellerId: o.seller_id,
+          sellerName: o.seller_name,
+          shippingAddress: o.shipping_address,
+          phone: o.phone,
+          paymentMethod: o.payment_method,
+          status: o.status,
+          trackingNumber: o.tracking_number,
+        }));
+      } else {
+        orders = EcoCommon.getLocalState().orders;
+      }
+      renderOrders();
+    }
+
+    function switchRole(r) {
+      role = r;
+      document.getElementById("tabBuyer").classList.toggle("active", r === "buyer");
+      document.getElementById("tabSeller").classList.toggle("active", r === "seller");
+      renderOrders();
+    }
+
+    function renderOrders() {
+      const wrap = document.getElementById("ordersWrap");
+      const list = orders.filter((o) =>
+        role === "seller" ? o.sellerId === currentUser.uid : o.buyerId === currentUser.uid
+      );
+
+      if (list.length === 0) {
+        wrap.innerHTML = `<div class="empty-state"><div style="font-size:3rem;">📦</div><p>${role === "seller" ? "ยังไม่มีรายการคำสั่งซื้อจากลูกค้า" : "คุณยังไม่มีประวัติการสั่งซื้อ"}</p></div>`;
+        return;
+      }
+
+      wrap.innerHTML = list
+        .map(
+          (o) => `
+            <div class="panel-card">
+              <div style="display:flex; justify-content:space-between; align-items:center;">
+                <strong>${EcoCommon.escapeHtml(o.productTitle)}</strong>
+                <span class="status-pill st-${o.status}">${EcoCommon.statusLabel(o.status)}</span>
+              </div>
+              <div style="font-size:0.84rem; margin-top:6px;">
+                ${role === "seller" ? `ผู้ซื้อ: ${EcoCommon.escapeHtml(o.buyerName)} (${EcoCommon.escapeHtml(o.phone)})` : `ผู้ขาย: ${EcoCommon.escapeHtml(o.sellerName)}`}
+              </div>
+              <div style="font-size:0.8rem; color:var(--muted);">ที่อยู่จัดส่ง: ${EcoCommon.escapeHtml(o.shippingAddress)}</div>
+              <div style="font-size:0.85rem; font-weight:600; margin-top:4px;">
+                ชำระเงิน: ${EcoCommon.escapeHtml(o.paymentMethod)} • ยอดสุทธิ ฿${Number(o.totalAmount).toLocaleString("th-TH", { maximumFractionDigits: 0 })}
+              </div>
+              ${o.trackingNumber ? `<div style="font-size:0.84rem; color:var(--green-900); font-weight:700; margin-top:4px;">เลขพัสดุ: ${EcoCommon.escapeHtml(o.trackingNumber)}</div>` : ""}
+              <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:10px;">
+                ${role === "seller" && o.status === "pending_shipment" ? `<button class="btn btn-primary" onclick="updateStatus('${o.id}', 'shipped')">📦 แจ้งเลขพัสดุ</button>` : ""}
+                ${role === "buyer" && o.status === "shipped" ? `<button class="btn btn-primary" onclick="updateStatus('${o.id}', 'completed')">✓ ยืนยันรับสินค้า</button>` : ""}
+              </div>
+            </div>
+          `
+        )
+        .join("");
+    }
+
+    async function updateStatus(orderId, newStatus) {
+      let tracking = "";
+      if (newStatus === "shipped") {
+        tracking = prompt("กรอกเลขพัสดุ (Tracking Number):", "TH123456789") || "";
+        if (!tracking) return;
+      }
+
+      if (window.isSupabaseConfigured) {
+        const payload = { status: newStatus };
+        if (tracking) payload.tracking_number = tracking;
+        await window.sb.from("orders").update(payload).eq("id", orderId);
+      } else {
+        const st = EcoCommon.getLocalState();
+        const o = st.orders.find((x) => x.id === orderId);
+        if (o) {
+          o.status = newStatus;
+          if (tracking) o.trackingNumber = tracking;
+        }
+        EcoCommon.saveLocalState(st);
+      }
+      EcoCommon.showToast("อัปเดตสถานะเรียบร้อยแล้ว");
+      loadOrders();
+    }
+
+    loadOrders();
+  </script>
+</body>
+</html>

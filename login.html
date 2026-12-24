@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>เข้าสู่ระบบ - EcoSwap</title>
+  <link rel="stylesheet" href="css/style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+  <div class="auth-wrapper">
+    <div class="auth-card">
+      <div class="auth-logo">🌿</div>
+      <h1 style="text-align:center; color:var(--green-900); font-size:1.8rem;">EcoSwap</h1>
+      <p style="text-align:center; color:var(--green-800); font-size:0.88rem; margin-bottom:22px;">
+        ส่งต่อของมือสอง ลดขยะ สร้างโลกสีเขียว
+      </p>
+
+      <form onsubmit="handleLogin(event)">
+        <div class="form-group">
+          <label>อีเมล</label>
+          <input type="email" id="email" class="form-control" required placeholder="name@example.com" />
+        </div>
+        <div class="form-group">
+          <label>รหัสผ่าน</label>
+          <input type="password" id="password" class="form-control" required placeholder="••••••••" />
+        </div>
+        <button type="submit" class="btn btn-primary btn-full" style="padding:12px;">เข้าสู่ระบบ</button>
+      </form>
+
+      <p style="text-align:center; margin-top:16px; font-size:0.88rem;">
+        ยังไม่มีบัญชีใช่ไหม?
+        <a href="register.html" style="color:var(--green-900); font-weight:700;">สมัครสมาชิก</a>
+      </p>
+      <p style="text-align:center; margin-top:10px;">
+        <a href="index.html" style="color:var(--muted); font-size:0.82rem;">กลับไปหน้าตลาดสินค้า</a>
+      </p>
+    </div>
+  </div>
+
+  <script src="js/supabase-config.js"></script>
+  <script src="js/common.js"></script>
+  <script>
+    async function handleLogin(e) {
+      e.preventDefault();
+      const email = document.getElementById("email").value.trim();
+      const password = document.getElementById("password").value;
+
+      if (window.isSupabaseConfigured) {
+        const { error } = await window.sb.auth.signInWithPassword({ email, password });
+        if (error) {
+          EcoCommon.showToast("เข้าสู่ระบบไม่สำเร็จ: " + error.message);
+          return;
+        }
+      } else {
+        const st = EcoCommon.getLocalState();
+        st.user.email = email;
+        EcoCommon.saveLocalState(st);
+      }
+      window.location.href = "index.html";
+    }
+  </script>
+</body>
+</html>

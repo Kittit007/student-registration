@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ชำระเงินและจัดส่ง - EcoSwap</title>
+  <link rel="stylesheet" href="css/style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+  <header class="appbar">
+    <div class="appbar-top">
+      <a href="index.html" class="brand">
+        <span>←</span>
+        <span>ชำระเงินและจัดส่ง</span>
+      </a>
+    </div>
+  </header>
+
+  <main class="container" id="checkoutContainer"></main>
+  <nav class="bottom-nav" id="bottomNav"></nav>
+
+  <script src="js/supabase-config.js"></script>
+  <script src="js/common.js"></script>
+  <script>
+    EcoCommon.renderBottomNav("orders");
+    let currentUser = null;
+    let product = null;
+
+    async function loadCheckout() {
+      const id = EcoCommon.getParam("id");
+      currentUser = await EcoCommon.getCurrentUserAndProfile();
+      if (!currentUser && window.isSupabaseConfigured) {
+        window.location.href = "login.html";
+        return;
+      }
+
+      if (window.isSupabaseConfigured) {
+        const { data } = await window.sb.from("products").select("*").eq("id", id).single();
+        if (data) {
+          product = {
+            id: data.id,
+            title: data.title,
+            price: Number(data.price),
+            condition: data.condition,
+            sellerId: data.seller_id,
+            sellerName: data.seller_name,
+            carbonSavedKg: Number(data.carbon_saved_kg),
+            status: data.status,
+          };
+        }
+      } else {
+        product = EcoCommon.getLocalState().products.find((p) => p.id === id);
+      }
+
+      const wrap = document.getElementById("checkoutContainer");
+      if (!product || product.status !== "available") {
+        wrap.innerHTML = `<div class="empty-state"><p>สินค้านี้ไม่พร้อมจำหน่ายแล้ว</p><a href="index.html" class="btn btn-primary" style="margin-top:12px;">กลับหน้าตลาด</a></div>`;
+        return;
+      }
+
+      wrap.innerHTML = `
+        <div class="panel-card">
+          <strong>${EcoCommon.escapeHtml(product.title)}</strong>
+          <div style="font-size:0.84rem; color:var(--muted);">ผู้ขาย: ${EcoCommon.escapeHtml(product.sellerName)} • ${EcoCommon.escapeHtml(product.condition)}</div>
+          <div class="card-price">฿${Number(product.price).toLocaleString("th-TH", { maximumFractionDigits: 0 })}</div>
+        </div>
+
+        <form class="panel-card" onsubmit="submitOrder(event)" onchange="recalc()">
+          <div class="form-group">
+            <label>รูปแบบการจัดส่ง</label>
+            <select id="shipOpt" class="form-control">
+              <option value="standard">จัดส่งพัสดุมาตรฐาน (฿40)</option>
+              <option value="pickup">นัดรับสินค้าด้วยตนเอง (ฟรี ฿0) 🌱</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>ชื่อ-นามสกุล ผู้รับ *</label>
+            <input type="text" id="buyerName" class="form-control" value="${EcoCommon.escapeHtml(currentUser.name)}" required />
+          </div>
+          <div class="form-group">
+            <label>เบอร์โทรศัพท์ *</label>
+            <input type="tel" id="phone" class="form-control" value="${EcoCommon.escapeHtml(currentUser.phone)}" required />
+          </div>
+          <div class="form-group" id="addrGroup">
+            <label>ที่อยู่จัดส่ง *</label>
+            <textarea id="address" rows="2" class="form-control" required>${EcoCommon.escapeHtml(currentUser.address)}</textarea>
+          </div>
+          <div class="form-group">
+            <label>ช่องทางชำระเงิน</label>
+            <select id="payment" class="form-control">
+              <option value="PromptPay QR">PromptPay QR</option>
+              <option value="โอนผ่านบัญชีธนาคาร">โอนผ่านบัญชีธนาคาร</option>
+              <option value="เก็บเงินปลายทาง (COD)">เก็บเงินปลายทาง (COD)</option>
+            </select>
+          </div>
+          ${
+            currentUser.ecoPoints > 0
+              ? `
+                <div class="form-group" style="background:var(--green-100); padding:10px 12px; border-radius:10px;">
+                  <label style="margin:0; cursor:pointer; color:var(--green-900);">
+                    <input type="checkbox" id="usePts" /> ใช้ Eco Points ลดราคา (มี ${currentUser.ecoPoints} pts)
+                  </label>
+                </div>
+              `
+              : ""
+          }
+          <div style="border-top:1px solid var(--border); padding-top:10px; margin-top:10px;">
+            <div style="display:flex; justify-content:space-between;"><span>ราคาสินค้า</span><span>฿${product.price.toFixed(0)}</span></div>
+            <div style="display:flex; justify-content:space-between; margin-top:4px;"><span>ค่าจัดส่ง</span><span id="feeLbl">฿40</span></div>
+            <div style="display:flex; justify-content:space-between; margin-top:4px; color:var(--green-800);"><span>ส่วนลด Eco Points</span><span id="discLbl">-฿0</span></div>
+            <div style="display:flex; justify-content:space-between; margin-top:8px; font-weight:800; font-size:1.1rem; color:var(--green-900);">
+              <span>ยอดชำระสุทธิ</span><span id="totalLbl">฿${(product.price + 40).toFixed(0)}</span>
+            </div>
+          </div>
+          <button type="submit" class="btn btn-primary btn-full" style="padding:12px; margin-top:14px;">ยืนยันการสั่งซื้อ</button>
+        </form>
+      `;
+      recalc();
+    }
+
+    function recalc() {
+      const shipOpt = document.getElementById("shipOpt")?.value || "standard";
+      const isPickup = shipOpt === "pickup";
+      document.getElementById("addrGroup").style.display = isPickup ? "none" : "block";
+      document.getElementById("address").required = !isPickup;
+
+      const fee = isPickup ? 0 : 40;
+      const usePts = document.getElementById("usePts")?.checked || false;
+      const redeemed = usePts ? Math.min(currentUser.ecoPoints, Math.floor(product.price + fee)) : 0;
+      const total = Math.max(0, product.price + fee - redeemed);
+
+      document.getElementById("feeLbl").textContent = `฿${fee}`;
+      document.getElementById("discLbl").textContent = `-฿${redeemed}`;
+      document.getElementById("totalLbl").textContent = `฿${total.toFixed(0)}`;
+      return { fee, redeemed, total, isPickup };
+    }
+
+    async function submitOrder(e) {
+      e.preventDefault();
+      const { fee, redeemed, total, isPickup } = recalc();
+      const buyerName = document.getElementById("buyerName").value.trim();
+      const phone = document.getElementById("phone").value.trim();
+      const shippingAddress = isPickup ? "นัดรับสินค้าด้วยตนเอง (Self Pick-up)" : document.getElementById("address").value.trim();
+      const paymentMethod = document.getElementById("payment").value;
+
+      if (window.isSupabaseConfigured) {
+        const { error } = await window.sb.from("orders").insert({
+          product_id: product.id,
+          product_title: product.title,
+          price: product.price,
+          shipping_fee: fee,
+          total_amount: total,
+          carbon_saved_kg: product.carbonSavedKg,
+          buyer_id: currentUser.uid,
+          buyer_name: buyerName,
+          seller_id: product.sellerId,
+          seller_name: product.sellerName,
+          shipping_address: shippingAddress,
+          phone,
+          payment_method: paymentMethod,
+          status: "pending_shipment",
+        });
+        if (error) {
+          EcoCommon.showToast("สั่งซื้อไม่สำเร็จ: " + error.message);
+          return;
+        }
+        await window.sb.from("products").update({ status: "sold", buyer_id: currentUser.uid, buyer_name: buyerName }).eq("id", product.id);
+        await window.sb.from("profiles").update({
+          eco_points: Math.max(0, currentUser.ecoPoints - redeemed + 10),
+          total_carbon_saved: currentUser.totalCarbonSaved + product.carbonSavedKg,
+        }).eq("id", currentUser.uid);
+      } else {
+        const st = EcoCommon.getLocalState();
+        const p = st.products.find((x) => x.id === product.id);
+        if (p) {
+          p.status = "sold";
+          p.buyerId = st.user.uid;
+          p.buyerName = buyerName;
+        }
+        st.user.ecoPoints = Math.max(0, st.user.ecoPoints - redeemed + 10);
+        st.user.totalCarbonSaved = Number(st.user.totalCarbonSaved || 0) + Number(product.carbonSavedKg || 1);
+        st.orders.unshift({
+          id: "ord-" + Date.now(),
+          productId: product.id,
+          productTitle: product.title,
+          price: product.price,
+          shippingFee: fee,
+          totalAmount: total,
+          carbonSavedKg: product.carbonSavedKg,
+          buyerId: st.user.uid,
+          buyerName,
+          sellerId: product.sellerId,
+          sellerName: product.sellerName,
+          shippingAddress,
+          phone,
+          paymentMethod,
+          status: "pending_shipment",
+          trackingNumber: "",
+          createdAt: Date.now(),
+        });
+        EcoCommon.saveLocalState(st);
+      }
+
+      EcoCommon.showToast("สั่งซื้อสำเร็จ! รับ +10 Eco Points 🎉");
+      setTimeout(() => (window.location.href = "orders.html"), 700);
+    }
+
+    loadCheckout();
+  </script>
+</body>
+</html>
